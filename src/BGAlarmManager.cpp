@@ -15,7 +15,7 @@ BGAlarmManager_& BGAlarmManager_::getInstance() {
 }
 
 // Initialize the global shared instance
-BGAlarmManager_& bgAlarmManager = bgAlarmManager.getInstance();
+BGAlarmManager_& bgAlarmManager = BGAlarmManager_::getInstance();
 
 #ifdef DEBUG_ALARMS
 

@@ -1,6 +1,9 @@
 #ifndef BGDISPLAYFACERASTERFORECAST_H
 #define BGDISPLAYFACERASTERFORECAST_H
 
+#include <list>
+#include <vector>
+
 #include "BGDisplayFace.h"
 #include "BGSource.h"
 
@@ -23,7 +26,8 @@ private:
     uint16_t dim(uint16_t rgb565, uint8_t percent) const;
     int yForValue(int sgv) const;
     void drawVerticalRibbon(
-        uint8_t startCol, uint8_t numCols, const std::vector<int>& values, bool dimmed) const;
+        uint8_t startCol, uint8_t numCols, const std::vector<int>& values, uint8_t dimPct) const;
+
     std::vector<int> makeHistorySeries(const std::list<GlucoseReading>& readings, uint16_t steps) const;
     std::vector<int> makeForecastSeries(const GlucoseReading& last, uint8_t count) const;
 };

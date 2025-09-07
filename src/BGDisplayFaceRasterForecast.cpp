@@ -153,16 +153,21 @@ std::vector<int> BGDisplayFaceRasterForecast::makeForecastSeries(
 // Draw a series into vertical-wrapping columns.
 // values.size() must be == numCols * kRows. If dimmed=true, apply ~40% brightness.
 void BGDisplayFaceRasterForecast::drawVerticalRibbon(
-    uint8_t startCol, uint8_t numCols, const std::vector<int>& values, bool dimmed) const {
-    const uint16_t dimPct = dimmed ? 40 : 100;  // forecast gets dimmed
+    uint8_t startCol, uint8_t numCols, const std::vector<int>& values, uint8_t dimPct) const {
+    if (dimPct > 100)
+        dimPct = 100;
     uint16_t col = startCol;
     uint16_t idx = 0;
+
+    // Expect values.size() == numCols * kRows; if more, we’ll clip
     for (uint8_t c = 0; c < numCols; ++c) {
-        // draw bottom->top in this column
         for (uint8_t row = 0; row < kRows; ++row) {
+            if (idx >= values.size())
+                return;
             int v = values[idx++];
+            // Map BG → color, then dim by dimPct
             uint16_t color = dim(colorForValue(v), dimPct);
-            int y = 7 - row;  // bottom is y=7
+            int y = 7 - row;  // draw bottom→top
             DisplayManager.drawPixel(col, y, color, false);
         }
         col++;
@@ -173,11 +178,11 @@ void BGDisplayFaceRasterForecast::showReadings(
     const std::list<GlucoseReading>& readings, bool dataIsOld) const {
     DisplayManager.clearMatrix();
 
-    // 1) HISTORY RIBBON (cols 0..11)
-    const uint16_t historySteps = kHistoryCols * kRows;  // 96 minutes of “minute steps”
+    // 1) HISTORY (cols 0..11) — minute steps
+    const uint16_t historySteps = kHistoryCols * kRows;  // 96 samples
     auto hist = makeHistorySeries(readings, historySteps);
     if (!hist.empty()) {
-        drawVerticalRibbon(/*start*/ 0, /*cols*/ kHistoryCols, hist, /*dimmed*/ false);
+        drawVerticalRibbon(/*start*/ 0, /*cols*/ kHistoryCols, hist, /*dimPct*/ 100);
     }
 
     // 2) SEPARATOR (col 12)
@@ -185,37 +190,37 @@ void BGDisplayFaceRasterForecast::showReadings(
         DisplayManager.drawPixel(kSeparatorCol, y, COLOR_BLACK, false);
     }
 
-    // 3) FORECAST RIBBON (cols 13..20) using dimmer colors and 1-min steps
+    // 3) FORECAST (cols 13..20) — dimmer so it’s distinct
     if (!readings.empty()) {
-        const uint16_t forecastSteps = kForecastCols * kRows;
-        auto fcast = makeForecastSeries(readings.back(), forecastSteps);
-        // convert to values vector the same shape as history (bottom->top per column)
-        // already minute steps; just draw it:
-        drawVerticalRibbon(/*start*/ kForecastStartCol, /*cols*/ kForecastCols, fcast, /*dimmed*/ true);
+        const uint16_t forecastSteps = kForecastCols * kRows;  // 64 samples
+        auto fcast = makeForecastSeries(readings.back(), kForecastCols * kRows);
+        drawVerticalRibbon(/*start*/ kForecastStartCol, /*cols*/ kForecastCols, fcast, /*dimPct*/ 60);
     }
 
-    // 4) Optionally print the current value on the far right, respecting “old data” color used
-    // elsewhere.
-    const auto last = readings.back();
-    String readingToDisplay =
-        SettingsManager.settings.bg_units == BG_UNIT::MGDL ? String(last.sgv) : ([&]() {
-            char buf[10];
-            sprintf(buf, "%.1f", round((float)last.sgv / 1.8f) / 10.0f);
-            return String(buf);
-        })();
-    if (dataIsOld) {
-        DisplayManager.setTextColor(BG_COLOR_OLD);
-    } else {
-        // Reuse standard coloring logic from text faces
-        auto level = bgDisplayManager.getGlucoseIntervals().getBGLevel(last.sgv);
-        uint16_t color = (level == BG_LEVEL::NORMAL) ? BG_COLOR_NORMAL
-                         : (level == BG_LEVEL::WARNING_LOW || level == BG_LEVEL::WARNING_HIGH)
-                             ? BG_COLOR_WARNING
-                             : BG_COLOR_URGENT;
-        DisplayManager.setTextColor(color);
+    // 4) CURRENT VALUE (cols 21..31) — small font, scale 1, right-aligned
+    if (!readings.empty()) {
+        const auto last = readings.back();
+        String readingToDisplay =
+            SettingsManager.settings.bg_units == BG_UNIT::MGDL ? String(last.sgv) : ([&]() {
+                char buf[10];
+                sprintf(buf, "%.1f", round((float)last.sgv / 1.8f) / 10.0f);
+                return String(buf);
+            })();
+
+        if (dataIsOld) {
+            DisplayManager.setTextColor(BG_COLOR_OLD);
+        } else {
+            auto level = bgDisplayManager.getGlucoseIntervals().getBGLevel(last.sgv);
+            uint16_t color = (level == BG_LEVEL::NORMAL) ? BG_COLOR_NORMAL
+                             : (level == BG_LEVEL::WARNING_LOW || level == BG_LEVEL::WARNING_HIGH)
+                                 ? BG_COLOR_WARNING
+                                 : BG_COLOR_URGENT;
+            DisplayManager.setTextColor(color);
+        }
+
+        DisplayManager.setFont(FONT_TYPE::SMALL);
+        DisplayManager.printText(31, 6, readingToDisplay.c_str(), TEXT_ALIGNMENT::RIGHT, /*scale*/ 1);
     }
-    DisplayManager.setFont(FONT_TYPE::MEDIUM);
-    DisplayManager.printText(33, 6, readingToDisplay.c_str(), TEXT_ALIGNMENT::RIGHT, 2);
 
     DisplayManager.update();
 }
@@ -223,5 +228,8 @@ void BGDisplayFaceRasterForecast::showReadings(
 void BGDisplayFaceRasterForecast::showNoData() const {
     DisplayManager.clearMatrix();
     DisplayManager.setTextColor(COLOR_GRAY);
-    DisplayManager.printText(0, 6, "No data", TEXT_ALIGNMENT::CENTER, 0);
+    DisplayManager.setFont(FONT_TYPE::SMALL);
+    // RIGHT at x=31 keeps it away from our forecast columns, scale must be >=1
+    DisplayManager.printText(31, 6, "No data", TEXT_ALIGNMENT::RIGHT, 1);
+    DisplayManager.update();
 }
